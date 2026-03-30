@@ -18,7 +18,23 @@ Whether it is daily monitoring of frontier trends, scheduling competitive price 
 
 
 ---
+## 🤔 Why OpenHarness?
 
+Most autonomous AI frameworks (like AutoGPT or BabyAGI) rely on the agent's "subjective judgment" to decide what to do next. The result? Infinite loops, context window explosions, and premature task completion.
+
+OpenHarness takes a completely different approach: **Absolute Reliability over Emergent Intelligence.**
+
+| Feature | AutoGPT | BabyAGI | OpenHarness ⚙️ |
+|---|---|---|---|
+| **Cross-Session Memory** | ❌ Loses context | ❌ Vector DB mess | ✅ `heartbeat.md` precise breakpoint recovery |
+| **Completion Validation**| ❌ AI self-certifies | ❌ AI self-certifies | ✅ External `harness_eval.py` strict audit |
+| **Execution Sandbox** | ❌ Unbounded | ❌ Unbounded | ✅ Strict `progress.md``mission.md` contract constraints |
+| **Entropy Control** | ❌ Context bloat | ❌ Context bloat | ✅ Built-in `harness_cleanup.py` garbage collection |
+| **Trigger Mechanism** | Manual start | Manual start | ✅ 24/7 Cron scheduled, fully unattended |
+
+**Core Difference: Mechanical Constraints + External Audit + 100% Traceability.**
+
+---
 ## 📍 Positioning
 
 
@@ -36,27 +52,35 @@ If `skills` defines "what the agent can do", then `harness` defines "how the age
 
 ---
 
-## ⚙️ Mapping of the Six Components of Harness Engineering
+## 📦 Installation
 
-This framework strictly corresponds to the six load-bearing components of Harness Engineering:
+To install OpenHarness into your OpenClaw environment, create the `harness` directory inside your OpenClaw workspace and clone this repository directly into it.
 
-| Harness Engineering Component | Framework Component | Operation Method |
-|---|---|---|
-| Machine-verifiable completion contract | `mission.md` + `eval_criteria.md` | Defines machine-checkable conditions for "what is considered done" |
-| Maintainable knowledge as system of record | `playbook.md` + `progress.md` | Writes execution steps into versioned documents to record historical trajectories |
-| Giving the Agent senses and limbs | Tool definitions in `playbook.md` | Lists specific tools needed for each step (e.g., browser, file) |
-| Solving long-term amnesia | `heartbeat.md` + `progress.md` | Cross-session state recovery, automatically maintained by the framework |
-| External validation loop | `harness_eval.py` + `eval_criteria.md` | Validation script independent of execution, rejecting "subjectively feels good" |
-| Constrained sandbox & entropy control | `harness_cleanup.py` + Boundary constraints | Periodically archives old records and cleans up temporary files |
+```bash
+# Create the harness directory
+mkdir -p ~/.openclaw/workspace/harness
+
+# Clone OpenHarness into it
+git clone https://github.com/thu-nmrc/OpenHarness.git ~/.openclaw/workspace/harness
+```
+
+Once installed, OpenClaw will automatically recognize the `SKILL.md` file and equip the agent with Harness capabilities. The `harness` directory sits at the same level as `skills` and `memory` — it is a core workspace component, not a plugin.
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Getting Started: One-Sentence Trigger
 
-**You only need to say one sentence.** The framework will automatically complete the rest.
+**You only need to say one sentence.** The framework will automatically complete the rest. There is no need to manually create folders or edit configuration files.
 
-Example command:
-> "Monitor AI frontier trends every day, write a 10,000-word in-depth article for each trend, target 50 articles."
+### How to Write a Prompt
+To successfully trigger OpenHarness, your prompt should clearly state:
+1. **The intent to use the framework**: Mention "use the harness project" or "use the harness framework".
+2. **The core task**: What exactly the AI needs to do.
+3. **The target/quantity**: The final expected output or completion condition.
+
+### Example Prompt
+
+> *"Next, use this harness project to do 50 research reports related to the AI field separately, and finally summarize and organize them to give me a comprehensive AI field development report."*
 
 The agent will automatically complete the following entire process for you, without the need to manually edit any files:
 
@@ -86,6 +110,22 @@ Every time the scheduled task is triggered, the agent will execute according to 
 │  8. If all completed → mission_complete │
 └─────────────────────────────────────────┘
 ```
+
+## ⚙️ Mapping of the Six Components of Harness Engineering
+
+This framework strictly corresponds to the six load-bearing components of Harness Engineering:
+
+| Harness Engineering Component | Framework Component | Operation Method |
+|---|---|---|
+| Machine-verifiable completion contract | `mission.md` + `eval_criteria.md` | Defines machine-checkable conditions for "what is considered done" |
+| Maintainable knowledge as system of record | `playbook.md` + `progress.md` | Writes execution steps into versioned documents to record historical trajectories |
+| Giving the Agent senses and limbs | Tool definitions in `playbook.md` | Lists specific tools needed for each step (e.g., browser, file) |
+| Solving long-term amnesia | `heartbeat.md` + `progress.md` | Cross-session state recovery, automatically maintained by the framework |
+| External validation loop | `harness_eval.py` + `eval_criteria.md` | Validation script independent of execution, rejecting "subjectively feels good" |
+| Constrained sandbox & entropy control | `harness_cleanup.py` + Boundary constraints | Periodically archives old records and cleans up temporary files |
+
+---
+
 
 ---
 
