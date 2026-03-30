@@ -7,6 +7,10 @@ description: A framework for long-running, autonomous agents based on Harness En
 
 This skill provides a complete framework for executing long-running, autonomous tasks based on the principles of Harness Engineering. It solves the problems of long-term amnesia, state persistence, external validation, and entropy control.
 
+**Based on Anthropic's "Effective harnesses for long-running agents" (Nov 2025):**
+- **Initializer Agent**: Sets up environment on first run (creates feature_list.json, init.sh, git repo)
+- **Coding Agent**: Makes incremental progress, one feature at a time, with git commits
+
 **Key principle**: The user only describes their task idea. Agent handles everything else — workspace creation, filling all files, setting up the cron schedule, and starting execution.
 
 ## Core Concepts
@@ -19,14 +23,21 @@ The framework is built around 6 core components of Harness Engineering:
 5. **Externalized validation loop**: `harness_eval.py`
 6. **Mechanized constraints and entropy control**: `harness_cleanup.py`
 
+**Anthropic Pattern Enhancements:**
+- `feature_list.json` — Machine-verifiable feature tracking with `passes` field
+- `init.sh` — Development environment initialization script
+- Git auto-commit and auto-push — Clean state tracking across sessions
+
 For detailed architecture, read `references/architecture.md`.
 For common anti-patterns to avoid, read `references/anti-patterns.md`.
 
 ---
 
-## Workflow A: User Describes a New Task (FULLY AUTOMATIC)
+## Workflow A: Initializer Agent — First Run Setup (FULLY AUTOMATIC)
 
 When a user describes a task idea (e.g. "monitor AI news and write 50 deep-dive articles"), follow ALL steps below without asking the user to fill in any files manually.
+
+**This workflow implements the Anthropic Initializer Agent pattern:** The first agent session sets up the entire environment so subsequent Coding Agents can work effectively.
 
 ### Step A1: Decide Workspace Path
 
@@ -39,10 +50,20 @@ For example, for "AI news deep-dive articles" → `/home/ubuntu/ai-deepdive/`
 ### Step A2: Initialize Workspace
 
 ```bash
+python3 /home/ubuntu/skills/harness-24h/scripts/harness_init.py /path/to/workspace --spec "user's task description"
+```
+
+This initializes the workspace with:
+- All template files including `feature_list.json` and `init.sh`
+- Git repository with initial commit
+- Auto-push to remote (if configured)
+
+Alternatively, use the older boot script:
+```bash
 python3 /home/ubuntu/skills/harness-24h/scripts/harness_boot.py /path/to/workspace --init
 ```
 
-This copies all template files into the workspace. Do NOT ask the user to run this.
+Do NOT ask the user to run this.
 
 ### Step A3: Fill ALL Template Files Yourself
 
@@ -63,13 +84,26 @@ Based on the user's task description, Agent must write the following files compl
 - Tacit knowledge made explicit (URLs, CSS selectors, API endpoints, data formats, file naming rules)
 - Reusable code snippets for common operations (file naming, counting, validation)
 
-**File 3 — `eval_criteria.md`**: Write the external validation rules. Must include:
+**File 3 — `feature_list.json`** (Anthropic Pattern): Write comprehensive feature requirements. Must include:
+- JSON array of features with `id`, `category`, `description`, `steps`, `passes` fields
+- Aim for 50-200 features for complex projects
+- ALL features must have `passes: false` initially
+- Each feature must be end-to-end testable
+- The Coding Agent will update `passes` to `true` after verifying each feature
+
+**File 4 — `eval_criteria.md`**: Write the external validation rules. Must include:
 - Per-artifact validation criteria with machine-checkable conditions
 - Python code snippets for each check
 - Overall task completion validation
 - Quality grading (pass / needs-rework / fail)
 
-**File 4 — `cron_config.md`**: Write the scheduling config. Must include:
+**File 5 — `init.sh`**: Write the development environment script. Must include:
+- Commands to start necessary servers/services
+- Environment variable setup
+- Health checks to verify services are running
+- Cleanup function for graceful shutdown
+
+**File 6 — `cron_config.md`**: Write the scheduling config. Must include:
 - Schedule type (`cron`)
 - Cron expression matching the task's required frequency
 - `repeat: true`
@@ -139,12 +173,25 @@ Do NOT wait for the first cron trigger. After setting up the schedule, immediate
 
 ---
 
-## Workflow B: Executing a Task (Cron Trigger)
+## Workflow B: Coding Agent — Incremental Progress (Cron Trigger)
 
-When triggered by a scheduled cron job, ALWAYS follow this strict sequence:
+When triggered by a scheduled cron job, ALWAYS follow this strict sequence.
 
-### Step B1: Boot and Check Status
+**This workflow implements the Anthropic Coding Agent pattern:**
+- Work on ONE feature at a time
+- Leave clean state with git commits
+- Test end-to-end before marking `passes: true`
 
+### Step B1: Get Your Bearings (Required Every Session)
+
+Run these commands FIRST to understand the current state:
+
+```bash
+pwd                    # See working directory
+git log --oneline -10  # See recent commits
+```
+
+Then run boot check:
 ```bash
 python3 /home/ubuntu/skills/harness-24h/scripts/harness_boot.py /path/to/workspace
 ```
@@ -163,24 +210,45 @@ python3 /home/ubuntu/skills/harness-24h/scripts/harness_heartbeat.py /path/to/wo
 
 > ⚠️ heartbeat.md is always at `{workspace}/heartbeat.md` — the same directory as mission.md.
 
-### Step B3: Read Context
+### Step B3: Read Context and Choose Feature
 
 In this order:
 1. Read `{workspace}/mission.md` — understand goal and constraints
 2. Read `{workspace}/heartbeat.md` — find the exact step to resume from
-3. Read `{workspace}/playbook.md` — get the execution steps
+3. Read `{workspace}/progress.md` — understand historical progress
+4. Read `{workspace}/playbook.md` — get the execution steps
+5. **Read `{workspace}/feature_list.json`** — find highest-priority feature with `passes: false`
 
-### Step B4: Execute from Breakpoint
+### Step B4: Run Init Script and Verify
 
-Perform the steps defined in `playbook.md`, starting from the step recorded in `heartbeat.md`.
+```bash
+cd /path/to/workspace && ./init.sh
+```
 
-### Step B5: Mark Completion or Failure
+Run a basic end-to-end test to verify the app/environment is working BEFORE implementing new features.
+Fix any existing bugs first.
+
+### Step B5: Work on ONE Feature
+
+**CRITICAL: Work on exactly ONE feature per session.**
+
+1. Choose the highest-priority feature from `feature_list.json` where `passes: false`
+2. Implement that feature completely
+3. Test it end-to-end (not just unit tests)
+4. Only then proceed to mark it passing
+
+### Step B6: Mark Completion with Git Commit
 
 If this round succeeded:
 ```bash
 python3 /home/ubuntu/skills/harness-24h/scripts/harness_heartbeat.py /path/to/workspace done \
-  --step "Step X" --summary "Brief summary of what was accomplished"
+  --step "Step X" --feature "F001" --summary "Brief summary of what was accomplished"
 ```
+
+This will automatically:
+- Update `heartbeat.md` status to `completed`
+- Update `feature_list.json` (if `--feature` provided) to `passes: true`
+- Git commit and auto-push to remote
 
 If this round failed:
 ```bash
@@ -188,23 +256,34 @@ python3 /home/ubuntu/skills/harness-24h/scripts/harness_heartbeat.py /path/to/wo
   --step "Step X" --error "Error description"
 ```
 
-### Step B6: External Validation
+To skip auto-push:
+```bash
+python3 ... done --step "X" --summary "..." --no-push
+```
+
+### Step B7: External Validation
 
 ```bash
 python3 /home/ubuntu/skills/harness-24h/scripts/harness_eval.py /path/to/workspace
 ```
 
+This validates:
+- Output files exist and are not empty
+- Heartbeat health (consecutive failures < 3)
+- Feature list progress (how many features passing)
+- Git history and working directory state
+
 If validation fails: decide whether to retry or mark as blocked.
 
-### Step B7: Entropy Control (Every 10 Runs)
+### Step B8: Entropy Control (Every 10 Runs)
 
 ```bash
 python3 /home/ubuntu/skills/harness-24h/scripts/harness_cleanup.py /path/to/workspace
 ```
 
-### Step B8: Mission Complete Check
+### Step B9: Mission Complete Check
 
-If all completion criteria in `mission.md` are met:
+If all features in `feature_list.json` have `passes: true`:
 ```bash
 python3 /home/ubuntu/skills/harness-24h/scripts/harness_heartbeat.py /path/to/workspace mission_complete
 ```
@@ -219,3 +298,8 @@ python3 /home/ubuntu/skills/harness-24h/scripts/harness_heartbeat.py /path/to/wo
 4. **Never skip reading heartbeat.md** — always resume from the recorded breakpoint.
 5. **Never modify mission.md during execution** — it is the user's constitution, read-only for Agent.
 6. **Always execute the first run immediately** after setup, without waiting for the cron trigger.
+7. **Work on ONE feature at a time** — never try to implement multiple features in one session.
+8. **Always git commit and push** — use `harness_heartbeat.py done` which auto-commits and pushes.
+9. **Test end-to-end before marking passes=true** — unit tests are not sufficient.
+10. **Never modify feature_list.json structure** — only change the `passes` field value.
+11. **Fix existing bugs BEFORE implementing new features** — run init.sh and verify basic functionality first.

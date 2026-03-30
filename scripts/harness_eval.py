@@ -5,7 +5,9 @@ harness_eval.py — Agent framework external validation script
 Functions:
 1. Read validation criteria from eval_criteria.md
 2. Perform basic validation on outputs in the workspace directory
-3. Output validation report for Agent to decide next steps
+3. Validate feature_list.json progress (Anthropic pattern)
+4. Check git history for recent progress
+5. Output validation report for Agent to decide next steps
 
 This embodies the fifth load-bearing component of the Agent engineering: validation must be externalized as a loop.
 
@@ -21,9 +23,22 @@ Notes:
 import argparse
 import json
 import os
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+
+
+def run_git_command(args: list, cwd: Path) -> subprocess.CompletedProcess:
+    """Run a git command in the specified directory"""
+    result = subprocess.run(
+        ["git"] + args,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False
+    )
+    return result
 
 
 def check_output_dir(workspace: Path) -> list:
@@ -132,12 +147,137 @@ def check_progress_health(workspace: Path) -> list:
     return results
 
 
+def check_feature_list(workspace: Path) -> list:
+    """Check feature_list.json progress (Anthropic pattern)"""
+    results = []
+    feature_list_path = workspace / "feature_list.json"
+
+    if not feature_list_path.exists():
+        results.append({
+            "check": "Feature list exists",
+            "passed": False,
+            "detail": "feature_list.json does not exist",
+        })
+        return results
+
+    try:
+        with open(feature_list_path, "r", encoding="utf-8") as f:
+            feature_list = json.load(f)
+
+        features = feature_list.get("features", [])
+        total = len(features)
+        passed_count = sum(1 for f in features if f.get("passes"))
+        failed_count = total - passed_count
+        progress = round(passed_count / total * 100, 1) if total > 0 else 0
+
+        results.append({
+            "check": "Feature list is valid JSON",
+            "passed": True,
+            "detail": f"Loaded {total} features",
+        })
+
+        results.append({
+            "check": "Feature progress",
+            "passed": True,
+            "detail": f"{passed_count}/{total} features passing ({progress}%)",
+        })
+
+        # Check for incomplete features
+        if failed_count > 0:
+            incomplete = [f["id"] for f in features if not f.get("passes")]
+            results.append({
+                "check": "Incomplete features remaining",
+                "passed": False,
+                "detail": f"Features not passing: {', '.join(incomplete[:5])}{'...' if len(incomplete) > 5 else ''}",
+            })
+
+        # Check if all features pass
+        if total > 0 and passed_count == total:
+            results.append({
+                "check": "All features complete",
+                "passed": True,
+                "detail": "All features marked as passing",
+            })
+
+    except json.JSONDecodeError as e:
+        results.append({
+            "check": "Feature list is valid JSON",
+            "passed": False,
+            "detail": f"JSON parse error: {e}",
+        })
+    except Exception as e:
+        results.append({
+            "check": "Feature list validation",
+            "passed": False,
+            "detail": f"Error: {e}",
+        })
+
+    return results
+
+
+def check_git_history(workspace: Path) -> list:
+    """Check git history for recent progress"""
+    results = []
+    git_dir = workspace / ".git"
+
+    if not git_dir.exists():
+        results.append({
+            "check": "Git repository exists",
+            "passed": False,
+            "detail": "Not a git repository",
+        })
+        return results
+
+    results.append({
+        "check": "Git repository exists",
+        "passed": True,
+        "detail": "Git repository initialized",
+    })
+
+    # Check for recent commits
+    result = run_git_command(["log", "--oneline", "-5"], cwd=workspace)
+    if result.returncode == 0 and result.stdout.strip():
+        commits = result.stdout.strip().split("\n")
+        results.append({
+            "check": "Git commits exist",
+            "passed": len(commits) > 0,
+            "detail": f"Found {len(commits)} recent commits",
+        })
+
+        # Check for uncommitted changes
+        status_result = run_git_command(["status", "--porcelain"], cwd=workspace)
+        if status_result.returncode == 0:
+            changes = status_result.stdout.strip()
+            if changes:
+                results.append({
+                    "check": "Working directory clean",
+                    "passed": False,
+                    "detail": f"Uncommitted changes: {len(changes.split(chr(10)))} files",
+                })
+            else:
+                results.append({
+                    "check": "Working directory clean",
+                    "passed": True,
+                    "detail": "No uncommitted changes",
+                })
+    else:
+        results.append({
+            "check": "Git commits exist",
+            "passed": False,
+            "detail": "No commits found",
+        })
+
+    return results
+
+
 def generate_report(workspace: Path) -> dict:
     """Generate complete validation report"""
     all_checks = []
     all_checks.extend(check_output_dir(workspace))
     all_checks.extend(check_heartbeat_health(workspace))
     all_checks.extend(check_progress_health(workspace))
+    all_checks.extend(check_feature_list(workspace))  # New: Anthropic pattern
+    all_checks.extend(check_git_history(workspace))   # New: Git integration
 
     passed = sum(1 for c in all_checks if c["passed"])
     failed = sum(1 for c in all_checks if not c["passed"])

@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""
+harness_init.py — Initializer Agent Script
+
+This script implements the Initializer Agent workflow from Anthropic's
+"Effective harnesses for long-running agents" pattern.
+
+Functions:
+1. Initialize git repository in workspace
+2. Copy all templates including feature_list.json and init.sh
+3. Create initial git commit
+4. Auto-push to remote (default behavior)
+
+Usage:
+    python3 harness_init.py /path/to/workspace --spec "build a todo app"
+    python3 harness_init.py /path/to/workspace --spec-file mission.txt
+
+This is the FIRST step before any Coding Agent sessions.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+
+# Framework template directory (relative to this script)
+SCRIPT_DIR = Path(__file__).parent.resolve()
+TEMPLATE_DIR = SCRIPT_DIR.parent / "templates"
+
+# All template files to copy
+TEMPLATE_FILES = [
+    "mission.md",
+    "playbook.md",
+    "eval_criteria.md",
+    "cron_config.md",
+    "heartbeat.md",
+    "progress.md",
+    "feature_list.json",
+    "init.sh",
+    "initializer_prompt.md",
+    "coding_prompt.md",
+]
+
+
+def run_git_command(args: list, cwd: Path, check: bool = True) -> subprocess.CompletedProcess:
+    """Run a git command in the specified directory"""
+    result = subprocess.run(
+        ["git"] + args,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False
+    )
+    if check and result.returncode != 0:
+        print(f"[ERROR] Git command failed: git {' '.join(args)}")
+        print(f"  stdout: {result.stdout}")
+        print(f"  stderr: {result.stderr}")
+        raise subprocess.CalledProcessError(result.returncode, "git", result.stdout, result.stderr)
+    return result
+
+
+def init_git_repo(workspace: Path, remote_url: str = None) -> dict:
+    """Initialize git repository in workspace"""
+    results = {"actions": [], "success": True}
+
+    # Check if already a git repo
+    git_dir = workspace / ".git"
+    if git_dir.exists():
+        results["actions"].append("Git repository already exists")
+        return results
+
+    # Initialize git repo
+    try:
+        run_git_command(["init"], cwd=workspace)
+        results["actions"].append("Initialized git repository")
+
+        # Set default user config for the repo if not set globally
+        try:
+            run_git_command(["config", "user.email", "harness@agent.local"], cwd=workspace, check=False)
+            run_git_command(["config", "user.name", "Harness Agent"], cwd=workspace, check=False)
+        except:
+            pass
+
+        # Add remote if provided
+        if remote_url:
+            run_git_command(["remote", "add", "origin", remote_url], cwd=workspace)
+            results["actions"].append(f"Added remote: {remote_url}")
+
+    except subprocess.CalledProcessError as e:
+        results["success"] = False
+        results["actions"].append(f"Failed to initialize git: {e}")
+
+    return results
+
+
+def copy_templates(workspace: Path) -> dict:
+    """Copy all template files to workspace"""
+    results = {"copied": [], "skipped": [], "missing": []}
+
+    for fname in TEMPLATE_FILES:
+        src = TEMPLATE_DIR / fname
+        dst = workspace / fname
+
+        if dst.exists():
+            results["skipped"].append(fname)
+        elif src.exists():
+            shutil.copy2(src, dst)
+            results["copied"].append(fname)
+        else:
+            results["missing"].append(fname)
+
+    return results
+
+
+def create_output_dirs(workspace: Path) -> dict:
+    """Create output and logs directories"""
+    results = {"created": []}
+
+    for dirname in ["output", "logs"]:
+        dirpath = workspace / dirname
+        if not dirpath.exists():
+            dirpath.mkdir(parents=True, exist_ok=True)
+            results["created"].append(dirname)
+
+    return results
+
+
+def make_executable(filepath: Path):
+    """Make a file executable"""
+    current_mode = filepath.stat().st_mode
+    filepath.chmod(current_mode | 0o755)
+
+
+def create_initial_commit(workspace: Path, push: bool = True) -> dict:
+    """Create initial git commit with all files"""
+    results = {"actions": [], "success": True}
+
+    try:
+        # Make init.sh executable
+        init_sh = workspace / "init.sh"
+        if init_sh.exists():
+            make_executable(init_sh)
+            results["actions"].append("Made init.sh executable")
+
+        # Add all files
+        run_git_command(["add", "."], cwd=workspace)
+        results["actions"].append("Staged all files")
+
+        # Create initial commit
+        commit_msg = f"""Initial harness setup
+
+- Added mission.md, playbook.md, eval_criteria.md
+- Added feature_list.json (all features passing=false)
+- Added init.sh for development environment
+- Added heartbeat.md and progress.md
+- Ready for Coding Agent sessions
+
+Generated by harness_init.py
+Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+"""
+        run_git_command(["commit", "-m", commit_msg], cwd=workspace)
+        results["actions"].append("Created initial commit")
+
+        # Push to remote if available
+        if push:
+            result = run_git_command(["remote", "-v"], cwd=workspace, check=False)
+            if result.stdout.strip():
+                # Has remote, try to push
+                push_result = run_git_command(["push", "-u", "origin", "HEAD"], cwd=workspace, check=False)
+                if push_result.returncode == 0:
+                    results["actions"].append("Pushed to remote")
+                else:
+                    results["actions"].append("Warning: Could not push to remote (may need manual setup)")
+            else:
+                results["actions"].append("No remote configured, skipping push")
+
+    except subprocess.CalledProcessError as e:
+        results["success"] = False
+        results["actions"].append(f"Git operation failed: {e}")
+
+    return results
+
+
+def generate_feature_list(spec: str, workspace: Path) -> dict:
+    """
+    Generate feature_list.json from specification.
+    This is a placeholder - in practice, an LLM would expand the spec.
+    """
+    feature_list_path = workspace / "feature_list.json"
+
+    # Read existing template
+    if feature_list_path.exists():
+        with open(feature_list_path, "r", encoding="utf-8") as f:
+            feature_list = json.load(f)
+
+        # Update description with spec
+        feature_list["generated_from"] = spec[:200] + "..." if len(spec) > 200 else spec
+
+        # Save updated
+        with open(feature_list_path, "w", encoding="utf-8") as f:
+            json.dump(feature_list, f, indent=2, ensure_ascii=False)
+
+    return {"status": "Feature list template created. Agent must expand based on spec."}
+
+
+def print_init_report(workspace: Path, results: dict):
+    """Print initialization report"""
+    print("=" * 60)
+    print("  OpenHarness — Initializer Agent Report")
+    print(f"  Time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print("=" * 60)
+
+    print(f"\n📁 Workspace: {workspace}")
+
+    # Template copy results
+    copy_r = results.get("copy", {})
+    print(f"\n📄 Templates:")
+    if copy_r.get("copied"):
+        print(f"  ✅ Copied: {', '.join(copy_r['copied'])}")
+    if copy_r.get("skipped"):
+        print(f"  ⏭️  Skipped (existing): {', '.join(copy_r['skipped'])}")
+    if copy_r.get("missing"):
+        print(f"  ⚠️  Missing: {', '.join(copy_r['missing'])}")
+
+    # Directory creation
+    dir_r = results.get("dirs", {})
+    if dir_r.get("created"):
+        print(f"\n📂 Created directories: {', '.join(dir_r['created'])}")
+
+    # Git results
+    git_r = results.get("git", {})
+    print(f"\n🔧 Git Setup:")
+    for action in git_r.get("actions", []):
+        print(f"  • {action}")
+
+    # Commit results
+    commit_r = results.get("commit", {})
+    print(f"\n📝 Initial Commit:")
+    for action in commit_r.get("actions", []):
+        print(f"  • {action}")
+
+    print("\n" + "=" * 60)
+
+    if results.get("success"):
+        print("✅ Harness initialized successfully!")
+        print("\nNext steps:")
+        print("  1. Fill in mission.md with task requirements")
+        print("  2. Generate comprehensive feature_list.json")
+        print("  3. Customize init.sh for your project")
+        print("  4. Run harness_boot.py to verify workspace")
+        print("  5. Start Coding Agent sessions")
+    else:
+        print("⚠️  Initialization completed with warnings")
+
+    print("=" * 60)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="OpenHarness Initializer Agent - Set up workspace for long-running agents"
+    )
+    parser.add_argument("workspace", help="Path to workspace directory")
+    parser.add_argument("--spec", help="Mission specification string")
+    parser.add_argument("--spec-file", help="Path to file containing mission specification")
+    parser.add_argument("--remote", help="Git remote URL to add")
+    parser.add_argument("--no-push", action="store_true", help="Skip auto-push to remote")
+    parser.add_argument("--skip-git", action="store_true", help="Skip git initialization")
+    args = parser.parse_args()
+
+    workspace = Path(args.workspace).resolve()
+    workspace.mkdir(parents=True, exist_ok=True)
+
+    # Read specification
+    spec = ""
+    if args.spec:
+        spec = args.spec
+    elif args.spec_file:
+        spec_path = Path(args.spec_file)
+        if spec_path.exists():
+            spec = spec_path.read_text(encoding="utf-8")
+
+    results = {"success": True}
+
+    # 1. Copy templates
+    results["copy"] = copy_templates(workspace)
+
+    # 2. Create directories
+    results["dirs"] = create_output_dirs(workspace)
+
+    # 3. Initialize git (unless skipped)
+    if not args.skip_git:
+        results["git"] = init_git_repo(workspace, args.remote)
+        results["commit"] = create_initial_commit(workspace, push=not args.no_push)
+    else:
+        results["git"] = {"actions": ["Skipped git initialization"]}
+        results["commit"] = {"actions": ["Skipped initial commit"]}
+
+    # 4. Generate feature list placeholder (LLM will expand)
+    if spec:
+        results["feature_list"] = generate_feature_list(spec, workspace)
+
+    # Check overall success
+    if not results.get("git", {}).get("success", True):
+        results["success"] = False
+    if not results.get("commit", {}).get("success", True):
+        results["success"] = False
+
+    # Print report
+    print_init_report(workspace, results)
+
+    sys.exit(0 if results["success"] else 1)
+
+
+if __name__ == "__main__":
+    main()

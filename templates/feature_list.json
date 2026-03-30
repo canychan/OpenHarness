@@ -1,0 +1,56 @@
+{
+  "description": "Feature List | Machine-Verifiable Feature Tracking",
+  "version": "1.0.0",
+  "generated_from": "mission.md",
+  "features": [
+    {
+      "id": "F001",
+      "category": "functional",
+      "priority": "high",
+      "description": "[Fill in: First feature description - what the user can do]",
+      "steps": [
+        "[Fill in: Step 1 - Navigate to...]",
+        "[Fill in: Step 2 - Click/Enter...]",
+        "[Fill in: Step 3 - Verify expected result...]"
+      ],
+      "passes": false,
+      "last_tested": null,
+      "notes": ""
+    },
+    {
+      "id": "F002",
+      "category": "functional",
+      "priority": "high",
+      "description": "[Fill in: Second feature description]",
+      "steps": [
+        "[Fill in: Test steps for this feature]"
+      ],
+      "passes": false,
+      "last_tested": null,
+      "notes": ""
+    },
+    {
+      "id": "F003",
+      "category": "ui",
+      "priority": "medium",
+      "description": "[Fill in: UI feature - visual/interaction element]",
+      "steps": [
+        "[Fill in: Steps to verify UI works correctly]"
+      ],
+      "passes": false,
+      "last_tested": null,
+      "notes": ""
+    }
+  ],
+  "statistics": {
+    "total_features": 3,
+    "passed": 0,
+    "failed": 3,
+    "progress_percentage": 0
+  },
+  "instructions": {
+    "for_initializer_agent": "Expand this list based on mission.md. Generate comprehensive features (aim for 50-200 for complex apps). Each feature should be end-to-end testable. ALL features start with passes=false.",
+    "for_coding_agent": "Read this file at session start. Work on ONE feature at a time (highest priority not yet passing). Only change the 'passes' field after careful testing. NEVER remove or modify features - only update passes status.",
+    "pass_criteria": "A feature passes only when all steps complete successfully in end-to-end testing (not just unit tests)."
+  }
+}
